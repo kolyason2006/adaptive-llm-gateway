@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM Gateway</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.5 system-ui, sans-serif; color: #24292f; background: #fff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  header { border-bottom: 1px solid #d0d7de; }
+  .container { max-width: 1040px; margin: auto; padding: 0 24px; }
+  header .container { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 60px; flex-wrap: wrap; }
+  h1 { font-size: 19px; margin: 0; font-weight: 650; }
+  h2 { font-size: 17px; margin: 0 0 12px; font-weight: 650; }
+  section { padding: 24px 0; border-bottom: 1px solid #d0d7de; min-width: 0; }
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; border-bottom: 1px solid #d0d7de; }
+  .columns section { border-bottom: 0; }
+  nav, .row, .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  a { color: #075fb1; text-underline-offset: 3px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 10px; white-space: nowrap; border-bottom: 1px solid #e4e8ec; }
+  th { background: #f5f6f7; font-weight: 600; }
+  tr.selected { background: #edf5fd; }
+  label { display: block; margin: 10px 0 4px; font-weight: 550; }
+  select, input, textarea, button { font: inherit; }
+  select, input, textarea { border: 1px solid #aeb8c2; border-radius: 3px; color: inherit; background: #fff; padding: 6px 8px; max-width: 100%; }
+  textarea, input[type=password] { width: 100%; }
+  textarea { resize: vertical; }
+  input[type=number] { width: 8em; }
+  button { border: 1px solid #aeb8c2; border-radius: 3px; background: #f5f6f7; color: #24292f; padding: 6px 11px; cursor: pointer; }
+  button.primary { color: #fff; background: #165991; border-color: #165991; }
+  button:disabled { opacity: .55; cursor: default; }
+  .buttons { margin-top: 12px; }
+  .status { color: #52606d; margin: 9px 0 0; }
+  .error { color: #a32020; }
+  .ok { color: #236239; }
+  pre { margin: 8px 0 0; padding: 12px; border: 1px solid #e4e8ec; background: #f7f8fa; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 50px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; }
+  code, .code { font-family: ui-monospace, monospace; font-size: 13px; }
+  .login { max-width: 380px; margin: 32px auto; padding: 20px; border: 1px solid #d0d7de; border-radius: 3px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    .columns { display: block; }
+    .columns section + section { border-top: 1px solid #d0d7de; }
+    .container { padding: 0 14px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="container">
+    <h1>LLM Gateway</h1>
+    <nav id="services" hidden aria-label="Панель шлюза">
+      <a id="grafana" href="http://127.0.0.1:13000/d/llm-gateway/gateway" target="_blank" rel="noopener" hidden>Grafana</a>
+      <button id="logout" type="button">Выйти</button>
+    </nav>
+  </div>
+</header>
+<main class="container">
+  <section class="login" id="login">
+    <h2>Вход в панель</h2>
+    <form id="credentials">
+      <label for="token">Токен шлюза</label>
+      <input id="token" type="password" autocomplete="off" required autofocus>
+      <div class="buttons"><button id="sign-in" class="primary">Войти</button></div>
+      <p class="status" id="login-error" role="alert" hidden></p>
+    </form>
+  </section>
+  <div id="dashboard" hidden>
+  <p id="connection" class="status" role="status"></p>
+  <section>
+    <h2>Серверы модели</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Сервер</th><th>Состояние</th><th>Всего в работе¹</th><th>Через шлюз</th><th>Успешно</th><th>Ошибки</th><th>Задержка</th></tr></thead>
+        <tbody id="servers"></tbody>
+      </table>
+    </div>
+    <p class="status">¹ Выполняемые запросы и очередь, включая прямой трафик.</p>
+    <p id="dependencies" class="status" hidden></p>
+  </section>
+  <div class="columns">
+    <section>
+      <h2>Запрос через шлюз</h2>
+      <form id="chat-form">
+        <label for="model">Модель</label><select id="model" disabled></select>
+        <label for="prompt">Сообщение</label><textarea id="prompt" rows="3" placeholder="Введите запрос"></textarea>
+        <details id="advanced">
+          <summary>Произвольное тело запроса</summary>
+          <label for="chat-json">JSON для /v1/chat/completions</label>
+          <textarea id="chat-json" class="code" rows="5" spellcheck="false" placeholder='{"messages":[{"role":"user","content":"Привет"}],"stream":true}'></textarea>
+        </details>
+        <div class="buttons"><button id="send" class="primary" disabled>Отправить</button></div>
+      </form>
+      <p class="status" id="answer-meta" role="status"></p>
+      <pre id="answer" hidden></pre>
+    </section>
+    <section id="load-section" hidden>
+      <h2>Нагрузка</h2>
+      <form id="load-form">
+        <label for="target">Куда отправлять</label><select id="target"><option value="">Через шлюз</option></select>
+        <div class="row">
+          <div><label for="total">Запросов</label><input id="total" type="number" min="1" value="200" required></div>
+          <div><label for="parallel">Параллельно</label><input id="parallel" type="number" min="1" value="200" required></div>
+          <div><label for="interval">Интервал, мс</label><input id="interval" type="number" min="0" value="0" required aria-describedby="interval-help"></div>
+        </div>
+        <p id="interval-help" class="status">Пауза между запусками запросов. 0 — запуск без паузы.</p>
+        <p id="rate-limit" class="status" hidden></p>
+        <label for="load-prompt">Сообщение</label>
+        <textarea id="load-prompt" rows="4" required placeholder="Например, напиши небольшой рассказ"></textarea>
+        <div class="buttons">
+          <button id="start" class="primary" disabled>Запустить</button>
+          <button id="stop" type="button" disabled>Остановить</button>
+        </div>
+      </form>
+      <p class="status" id="load-status" role="status"></p>
+      <p class="status" id="load-error" role="alert" hidden></p>
+    </section>
+  </div>
+  <section>
+    <h2>Ответы шлюза</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Время</th><th>Сервер</th><th>HTTP</th><th>Длительность</th><th>ID запроса</th></tr></thead>
+        <tbody id="history"><tr><td colspan="5">Запросов из этой вкладки пока нет.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  let token = "";
+
+  const endpointStates = {
+    available: "Доступен", cooldown: "Пауза после ошибок", probing: "Проверка", awaiting_probe: "Ожидает проверки"
+  };
+  const batchStates = {running: "В работе", stopping: "Останавливается", finished: "Завершено", cancelled: "Отменено"};
+  let selectedBackend = "";
+  let metrics = [];
+  let batches = [];
+  let polling = false;
+  let managingLoad = false;
+  let loadAvailable = false;
+  let sent = 0;
+
+  function setStatus(id, message, error = false) {
+    const node = $(id);
+    if (node.textContent !== message) node.textContent = message;
+    node.classList.toggle("error", error);
+  }
+  async function api(path, opts = {}, credential = token) {
+    const response = await fetch(path, {
+      ...opts,
+      headers: {"Authorization": "Bearer " + credential, "Content-Type": "application/json"}
+    });
+    return response;
+  }
+  async function checked(response) {
+    if (response.ok) return response;
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error?.message || "HTTP " + response.status);
+  }
+  function rowFor(values) {
+    const row = document.createElement("tr");
+    for (const value of values) {
+      const cell = row.insertCell();
+      cell.textContent = value;
+    }
+    return row;
+  }
+  function renderMetrics() {
+    const servers = metrics.find(item => item.id === $("model").value)?.servers || [];
+    $("servers").replaceChildren(...servers.map(server => {
+      const row = rowFor([
+        server.id, endpointStates[server.state] || server.state, server.inference_active ?? "—",
+        server.active, server.successes, server.errors, server.latency_ms == null ? "—" : Math.round(server.latency_ms) + " мс"
+      ]);
+      row.classList.toggle("selected", server.id === selectedBackend);
+      return row;
+    }));
+    const previous = $("target").value;
+    const targets = servers.filter(server => server.load_monitored);
+    const ids = ["", ...targets.map(server => server.id)];
+    if (JSON.stringify(Array.from($("target").options, option => option.value)) !== JSON.stringify(ids)) {
+      $("target").replaceChildren(...ids.map(id => new Option(id || "Через шлюз", id)));
+      if (ids.includes(previous)) $("target").value = previous;
+    }
+    $("load-section").hidden = !loadAvailable;
+    renderBatch();
+  }
+  function renderBatch() {
+    const current = batches.find(batch => batch.model === $("model").value && batch.backend === $("target").value);
+    const active = current && ["running", "stopping"].includes(current.state);
+    $("start").disabled = managingLoad || !loadAvailable || Boolean(active);
+    $("stop").disabled = managingLoad || current?.state !== "running";
+    if (current) setStatus("load-status", batchStates[current.state] + " · " + current.completed + "/" + current.total +
+      " · успешно " + current.succeeded + " · HTTP 429: " + current.rate_limited + " · прочих ошибок " + current.failed);
+    else if (!managingLoad) setStatus("load-status", "");
+  }
+  async function refresh() {
+    if (polling || !token) return;
+    polling = true;
+    try {
+      const [m, local] = await Promise.all([api("/metrics"), api("/local/status")]);
+      const data = await (await checked(m)).json();
+      metrics = data.models;
+      const limit = data.rate_limit;
+      $("rate-limit").hidden = !limit;
+      if (limit) {
+        $("rate-limit").textContent = "Лимит шлюза — " + limit.requests_per_second + " запр./с, до " +
+          limit.burst + " подряд. Отклонено с HTTP 429: " + limit.denied + ".";
+      }
+      loadAvailable = local.ok;
+      setStatus("connection", "Шлюз доступен");
+      if (local.ok) {
+        const d = await local.json();
+        batches = d.batches;
+        $("grafana").hidden = !d.telemetry;
+        const deps = [["Redis", d.redis], ["Qdrant", d.qdrant]].filter(([, up]) => typeof up === "boolean");
+        $("dependencies").hidden = !deps.length;
+        $("dependencies").textContent = deps.map(([name, up]) => name + (up ? " доступен" : " недоступен")).join(" · ");
+      }
+      renderMetrics();
+    } catch (error) {
+      setStatus("connection", "Метрики: " + error.message, true);
+    } finally { polling = false; }
+  }
+  async function connect() {
+    const candidate = $("token").value.trim();
+    if (!candidate) return;
+    $("sign-in").disabled = true;
+    $("login-error").hidden = true;
+    try {
+      const response = await api("/v1/models", {}, candidate);
+      if (response.status === 401) throw new Error("Неверный токен.");
+      const models = (await (await checked(response)).json()).data.map(model => model.id);
+      token = candidate;
+      $("token").value = "";
+      $("model").replaceChildren(...models.map(id => new Option(id, id)));
+      $("model").disabled = $("send").disabled = !models.length;
+      $("login").hidden = true;
+      $("dashboard").hidden = $("services").hidden = false;
+      setStatus("connection", "Шлюз доступен");
+      await refresh();
+    } catch (error) {
+      $("login-error").hidden = false;
+      setStatus("login-error", error.message, true);
+    } finally { $("sign-in").disabled = false; }
+  }
+  async function readStream(response) {
+    let pending = "";
+    let text = "";
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) throw new Error("Поток завершился до получения полного ответа.");
+      pending += value;
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") return text;
+        if (!data) continue;
+        text += JSON.parse(data).choices?.[0]?.delta?.content || "";
+      }
+      $("answer").textContent = text;
+    }
+  }
+  $("chat-form").onsubmit = async event => {
+    event.preventDefault();
+    let body;
+    try {
+      const advanced = $("advanced").open && $("chat-json").value.trim();
+      if (advanced) {
+        body = JSON.parse(advanced);
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Введите JSON-объект.");
+      } else {
+        const prompt = $("prompt").value.trim();
+        if (!prompt) throw new Error("Введите сообщение.");
+        body = {messages: [{role: "user", content: prompt}], max_tokens: 96};
+      }
+      body.model ||= $("model").value;
+    } catch (error) {
+      setStatus("answer-meta", error.message, true);
+      return;
+    }
+    $("send").disabled = true;
+    $("answer").hidden = false;
+    $("answer").textContent = "";
+    setStatus("answer-meta", "Ожидаем ответ");
+    const start = performance.now();
+    let http = "—", id = "—", backend = "—";
+    try {
+      const response = await api("/v1/chat/completions", {method: "POST", body: JSON.stringify(body)});
+      http = response.status;
+      id = response.headers.get("X-Request-ID") || "—";
+      backend = response.headers.get("X-Backend-ID") || "—";
+      await checked(response);
+      selectedBackend = backend;
+      setStatus("answer-meta", backend + " · HTTP " + http);
+      renderMetrics();
+      if (response.headers.get("Content-Type")?.includes("text/event-stream")) {
+        $("answer").textContent = await readStream(response);
+      } else {
+        const data = await response.json();
+        $("answer").textContent = data.choices?.[0]?.message?.content || JSON.stringify(data, null, 2);
+      }
+    } catch (error) {
+      setStatus("answer-meta", error.message + " · HTTP " + http, true);
+    } finally {
+      if (sent++ === 0) $("history").replaceChildren();
+      $("history").prepend(rowFor([new Date().toLocaleTimeString("ru-RU"), backend, http, Math.round(performance.now()-start) + " мс", id]));
+      while ($("history").children.length > 30) $("history").lastChild.remove();
+      $("send").disabled = false;
+      refresh();
+    }
+  };
+  async function setLoad(method) {
+    $("load-error").hidden = true;
+    const showError = error => {
+      $("load-error").hidden = false;
+      setStatus("load-error", error.message, true);
+    };
+    const input = {model: $("model").value, backend: $("target").value};
+    if (method === "POST") {
+      try {
+        input.total = Number($("total").value);
+        input.parallel = Number($("parallel").value);
+        input.interval_ms = Number($("interval").value);
+        const prompt = $("load-prompt").value.trim();
+        if (!prompt) throw new Error("Введите сообщение.");
+        input.request = {messages: [{role: "user", content: prompt}]};
+        if (input.parallel > input.total) throw new Error("Параллельность должна быть не больше числа запросов.");
+      } catch (error) {
+        showError(error);
+        return;
+      }
+    }
+    managingLoad = true;
+    renderBatch();
+    try {
+      const response = await checked(await api("/local/load", {method, body: JSON.stringify(input)}));
+      if (method === "POST") {
+        batches = batches.filter(batch => batch.model !== input.model || batch.backend !== input.backend);
+        batches.push(await response.json());
+      }
+    } catch (error) {
+      showError(error);
+      return;
+    } finally {
+      managingLoad = false;
+      $("start").disabled = false;
+    }
+    renderBatch();
+    refresh();
+  }
+  $("credentials").onsubmit = event => { event.preventDefault(); connect(); };
+  $("logout").onclick = () => location.reload();
+  $("model").onchange = renderMetrics;
+  $("target").onchange = () => { $("load-error").hidden = true; renderBatch(); };
+  $("load-form").onsubmit = event => { event.preventDefault(); setLoad("POST"); };
+  $("stop").onclick = () => setLoad("DELETE");
+  setInterval(refresh, 700);
+</script>
+</body>
+</html>

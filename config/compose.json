@@ -1,0 +1,10 @@
+{
+  "attempt_timeout_ms": 4000,
+  "models": [{
+    "id": "demo",
+    "servers": [
+      {"id":"mock-a","base_url":"http://mock-a:8081/v1","upstream_model":"demo-instruct-a","api_key_env":""},
+      {"id":"mock-b","base_url":"http://mock-b:8081/v1","upstream_model":"demo-instruct-b","api_key_env":""}
+    ]
+  }]
+}

@@ -1,0 +1,4 @@
+FROM qwen3:0.6b
+PARAMETER num_ctx 2048
+PARAMETER num_predict 96
+SYSTEM """Отвечай кратко на языке вопроса."""

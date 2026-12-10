@@ -1,0 +1,27 @@
+{
+  "attempt_timeout_ms": 45000,
+  "total_timeout_ms": 100000,
+  "forward_chat": true,
+  "rate_limit": {"requests_per_second": 5, "burst": 5},
+  "models": [
+    {
+      "id": "qwen-local",
+      "servers": [
+        {
+          "id": "inference-a",
+          "base_url": "http://127.0.0.1:11441/v1",
+          "upstream_model": "qwen3:0.6b",
+          "load_url": "http://127.0.0.1:11441/health/load",
+          "reasoning_effort": "none"
+        },
+        {
+          "id": "inference-b",
+          "base_url": "http://127.0.0.1:11442/v1",
+          "upstream_model": "qwen3:0.6b",
+          "load_url": "http://127.0.0.1:11442/health/load",
+          "reasoning_effort": "none"
+        }
+      ]
+    }
+  ]
+}

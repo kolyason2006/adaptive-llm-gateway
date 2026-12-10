@@ -1,0 +1,46 @@
+{
+  "attempt_timeout_ms": 4000,
+  "models": [
+    {
+      "id": "qwen-local",
+      "servers": [
+        {
+          "id": "ollama-a",
+          "base_url": "http://127.0.0.1:11434/v1",
+          "upstream_model": "gateway-qwen",
+          "api_key_env": "",
+          "reasoning_effort": "none"
+        }
+      ]
+    },
+    {
+      "id": "demo",
+      "servers": [
+        {
+          "id": "ollama-a",
+          "base_url": "http://127.0.0.1:11434/v1",
+          "upstream_model": "gateway-qwen",
+          "api_key_env": "",
+          "reasoning_effort": "none"
+        },
+        {
+          "id": "mock-b",
+          "base_url": "http://127.0.0.1:8082/v1",
+          "upstream_model": "demo-instruct-b",
+          "api_key_env": ""
+        }
+      ]
+    },
+    {
+      "id": "mock-b",
+      "servers": [
+        {
+          "id": "mock-b",
+          "base_url": "http://127.0.0.1:8082/v1",
+          "upstream_model": "demo-instruct-b",
+          "api_key_env": ""
+        }
+      ]
+    }
+  ]
+}
